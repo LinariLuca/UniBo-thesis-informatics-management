@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import Estra1
 import ESTRAZIONE
 
 
@@ -81,6 +82,21 @@ class ExtractionTest(unittest.TestCase):
         with mock.patch("builtins.input", return_value="n"), self.assertRaises(SystemExit):
             ESTRAZIONE.extraction(urls, out, "readme")
         self.assertTrue(os.path.exists(keep))
+
+    def test_estra1_counters_restart_for_every_repository(self):
+        other = make_repo(self.root, "other", [("a.txt", "2021-05-01T10:00:00"), ("README.md", "2021-05-02T10:00:00")])
+        urls = os.path.join(self.root, "urls.txt")
+        with open(urls, "w") as f:
+            f.write(f"{self.repo}\n{other}\n")  # "demo" has 4 commits, "other" has 2
+        out = os.path.join(self.root, "out")
+        with mock.patch("Estra1.requests.get", return_value=mock.Mock(status_code=200)):
+            Estra1.extraction(urls, out)
+        counts = {}
+        for name in ("demo", "other"):
+            with open(os.path.join(out, name + ".json")) as f:
+                data = json.load(f)
+            counts[name] = (data["number_of_commits"], data["number_of_README_commits"])
+        self.assertEqual(counts, {"demo": (4, 2), "other": (2, 1)})
 
 
 if __name__ == "__main__":

@@ -29,9 +29,6 @@ def extraction(file_name, folder_name):
         #Definisco variabili
         index_404 = 0
         index_200 = 0
-        index = 0
-        dizionario = {}
-        index_pack_json = 0
 
         #Apro il file passato come paramentro in modalità lettura
         with open(file_name, 'r') as file:
@@ -40,6 +37,11 @@ def extraction(file_name, folder_name):
 
             for x in lines:
 
+                # These counters MUST restart for every repository, otherwise each JSON would also
+                # count the commits of all the repositories read before it.
+                index = 0
+                index_pack_json = 0
+                dizionario = {}
                 array_time = [] 
                 countReadMe = 0
                 array_autori = []
