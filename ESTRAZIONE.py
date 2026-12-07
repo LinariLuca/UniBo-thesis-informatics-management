@@ -1,147 +1,133 @@
-from pydriller import Repository, Git
-from datetime import datetime
-from datetime import date
-#How to install requests = pip install requests
-import requests 
-import json 
+"""
+Extract data from Git repositories and write one JSON file per repository.
+
+Input : a text file with one repository URL per line, a name for the output folder and a filter word.
+Output: <folder>/<repository name>.json with the commits that touch a file whose name contains the filter
+        (for example "readme").
+
+Usage : python ESTRAZIONE.py test.txt output readme [--yes]
+        (without arguments the program asks for them)
+"""
+
+import argparse
+import json
 import os
 import shutil
 import sys
+from datetime import datetime
 
-#Metodo extraction =  dato il nome del file.txt che deve contenere URL di repository e dato il nome con cui 
-#si vuole chiamare la cartella di output --> restituisce tanti file JSON quanti repository con status code 200 sono presenti dentro al file.txt
-def extraction(file_name, folder_name, filtro_name):
-    print("NOME FILTRO INSERITO", filtro_name)
-    #IF per controllare che il file inserito esista
-    if os.path.isfile(file_name):
-        print("Il file che hai inserito", file_name, "esiste")
-        #IF per controllare se la cartella esiste, la sovrascrivo, altrimenti la creo direttamente
-        if os.path.isdir(folder_name):
-            shutil.rmtree(folder_name)
-        os.makedirs(folder_name)
-        print("Cartella", folder_name, "creata con successo")
-        print()
-        
-        #Definisco variabili
-        index_404 = 0
-        index_200 = 0
+import requests
+from pydriller import Repository
 
-        #Apro il file passato come paramentro in modalità lettura
-        with open(file_name, 'r') as file:
-
-            lines = file.readlines()
-
-            for x in lines:
-
-                array_time = [] 
-                count_selected_commits = 0
-                array_autori_selected_commit = []
-                array_autori = []
-                array_commit = []
-                
-                array_commit_hash = []
-                array_senza_duplicati_hash = []
-                index_progressive = 0
-                dizionario = {}
-
-                URL = x.strip() #rimuovo potenziali spazi bianchi
-                nome_url = URL.split("/")[-1]
-                stato_url = requests.get(URL)
-
-                #Controllo se l'URL passato sia valido o meno
-                if(stato_url.status_code == 404):
-                    print(URL, "--> status code 404")
-                    index_404 = index_404 + 1
-                else:
-                    print(URL, "--> status code 200")
-                    index_200 = index_200 + 1
-                    #Per ogni URL vado a prendere le varie informazioni per poter creare i file JSON
-                    list_of_commit = Repository(URL).traverse_commits()
-                    NUMERO_COMMIT = len(list(list_of_commit))
-
-                    for commit in Repository(URL).traverse_commits():
-                        index_progressive = index_progressive + 1
-                        
-                        y = str(commit.committer_date)
-                        cast_dateT = datetime.strptime(y[0:10], '%Y-%m-%d')
-                        array_time.append(cast_dateT)
-                        
-                        array_autori.append(commit.author.email)
-
-                        for modified_file in commit.modified_files:
-                            if filtro_name in modified_file.filename.lower():
-                                array_commit_hash.append(commit.hash)
-
-                        for x in list(dict.fromkeys(array_commit_hash)):
-                            #If per prendere informazioni dei soli commit che mi interessano
-                            if x in commit.hash:
-                                print("SONO QUA", x)
-                                array_autori_selected_commit.append(commit.author.email)
-                                current_commit = {
-                                    'hash': str(commit.hash),
-                                    'author_email': str(commit.author.email),
-                                    'timestamp': str(commit.committer_date),
-                                    'message': str(commit.msg), 
-                                    'number_modified_files': len(commit.modified_files),
-                                    'progressive_commit_number': index_progressive
-                                }
-
-                                array_commit.append(current_commit)
+REQUEST_TIMEOUT = 15  # seconds: a dead server must not block the whole run
 
 
-                    print()
-                    #########
-                    
-                    dizionario['project'] = nome_url
-                    dizionario['url'] = URL
-                    dizionario['number_of_commits'] = NUMERO_COMMIT
-                    
-                    #min = perchè voglio il primo timestamp || max = perchè voglio vedere ultimo timestamp
-                    dizionario['first-commit-timestamp'] = str(min(array_time))
-                    dizionario['last-commit-timestamp'] = str(max(array_time))
-                    
-                    dizionario['number_of_authors'] = len(list(dict.fromkeys(array_autori)))
-                    dizionario['list_of_author_emails'] = list(dict.fromkeys(array_autori))
-                    dizionario['number_of_author_selected'] = len(list(dict.fromkeys(array_autori_selected_commit)))
-                    dizionario['number_of_SELECTED_commits'] = len(list(dict.fromkeys(array_commit_hash)))
-                    dizionario['SELECTED_commits'] = array_commit
+def analyze_repository(location, filter_name):
+    """Walk the history ONCE and return the dictionary that becomes the JSON file.
 
-                    #########
-                    nome_json_file = nome_url + ".json"
-                    diz_to_json = json.dumps(dizionario, indent = 4)
-                    with open(os.path.join(folder_name,nome_json_file), "w") as JS_file:
-                        JS_file.write(diz_to_json) 
-                        JS_file.close()
-                        print()
+    `location` is a repository URL (or a local path). Returns None for a repository without commits.
+    """
+    filter_name = filter_name.lower()  # file names are compared in lower case
+    dates, authors = [], []
+    selected_commits, selected_authors = [], []
 
+    for number, commit in enumerate(Repository(location).traverse_commits(), start=1):
+        # Only the day is kept: the thesis analysis works with days, not with hours.
+        dates.append(datetime.strptime(str(commit.committer_date)[0:10], "%Y-%m-%d"))
+        authors.append(commit.author.email)
 
-            print("Il numero di repository processati sono -->", len(lines))
-            print("Sono stati creati un numero di file JSON pari a -->", index_200)
-            print("Numero URL che hanno dato errore 404 -->",index_404)
-            print("Numero di URL che NON hanno dato errore -->", index_200)
-    else:
-        #Se il file che passo in input non esiste --> il programma non puà andare in esecuzione
-         print("File NON esiste non posso proseguire")
-         sys.exit()
+        # A commit is "selected" if at least one of its files matches the filter (counted once per commit).
+        if any(filter_name in modified.filename.lower() for modified in commit.modified_files):
+            selected_authors.append(commit.author.email)
+            selected_commits.append({
+                "hash": str(commit.hash),
+                "author_email": str(commit.author.email),
+                "timestamp": str(commit.committer_date),
+                "message": str(commit.msg),
+                "number_modified_files": len(commit.modified_files),
+                "progressive_commit_number": number,
+            })
 
-
-
-#Se per sbaglio un utente passa più paramentri di quelli che servono, il programma terminerà
-if(len(sys.argv) == 5 or len(sys.argv) > 5):
-    print("Mi dispiace, ma hai inserito troppi valori di riga di comando")
-    sys.exit()
-
-#IF che serve per far partire l'esecuzione in maniera interattiva (nel caso in cui i parametri non vengano passati da riga di comando)
-#oppure in maniera automatica.
-if(len(sys.argv) < 4):
-    print("I campi non sono stati passati da riga di comando, di conseguenza si è attivata la modalità interattiva")
-    x = input("Inserire nome file: ")
-    y = input("Inserire nome cartella: ")
-    z = input("Inserire parametro per controllo file: ")
-    extraction(x,y,z)
-else:
-    extraction(sys.argv[1],sys.argv[2], sys.argv[3])
+    if not dates:
+        return None
+    unique_authors = list(dict.fromkeys(authors))  # keeps the order, drops duplicates
+    return {
+        "project": location.rstrip("/").split("/")[-1],
+        "url": location,
+        "number_of_commits": len(dates),
+        "first-commit-timestamp": str(min(dates)),
+        "last-commit-timestamp": str(max(dates)),
+        "number_of_authors": len(unique_authors),
+        "list_of_author_emails": unique_authors,
+        "number_of_author_selected": len(set(selected_authors)),
+        "number_of_SELECTED_commits": len(selected_commits),
+        "SELECTED_commits": selected_commits,
+    }
 
 
+def prepare_folder(folder_name, assume_yes):
+    """Create the output folder. An existing folder is deleted ONLY after the user confirms."""
+    if os.path.isdir(folder_name):
+        if not assume_yes:
+            try:
+                answer = input(f"The folder '{folder_name}' already exists and will be deleted. Continue? (y/n) ")
+            except EOFError:
+                answer = "n"
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Nothing has been deleted. Choose another folder name.")
+                sys.exit(1)
+        shutil.rmtree(folder_name)
+    os.makedirs(folder_name)
 
 
+def extraction(file_name, folder_name, filter_name, assume_yes=False):
+    """For every URL in `file_name` that answers, write <folder_name>/<project>.json."""
+    if not os.path.isfile(file_name):
+        print("The file does not exist, I cannot continue")
+        sys.exit(1)
+    with open(file_name, encoding="utf-8") as file:
+        urls = [line.strip() for line in file if line.strip()]  # skip blank lines
+
+    prepare_folder(folder_name, assume_yes)
+    done, failed = 0, 0
+    for url in urls:
+        try:
+            status = requests.get(url, timeout=REQUEST_TIMEOUT).status_code
+            if status != 200:
+                print(url, "--> status code", status)
+                failed += 1
+                continue
+            data = analyze_repository(url, filter_name)
+        except Exception as error:  # one broken repository must not stop the others
+            print(url, "--> error:", error)
+            failed += 1
+            continue
+        if data is None:
+            print(url, "--> no commits, skipped")
+            failed += 1
+            continue
+        with open(os.path.join(folder_name, data["project"] + ".json"), "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=4)
+        print(url, "--> OK")
+        done += 1
+
+    print(f"\nRepositories read: {len(urls)} | JSON files created: {done} | skipped or failed: {failed}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("file", nargs="?", help="text file with one repository URL per line")
+    parser.add_argument("folder", nargs="?", help="output folder")
+    parser.add_argument("filter", nargs="?", help="word to look for inside file names, for example readme")
+    parser.add_argument("--yes", action="store_true", help="do not ask before deleting an existing output folder")
+    args = parser.parse_args()
+    if not (args.file and args.folder and args.filter):
+        print("Arguments not given on the command line: interactive mode")
+        args.file = input("File name: ")
+        args.folder = input("Output folder name: ")
+        args.filter = input("Word to look for inside file names: ")
+    extraction(args.file, args.folder, args.filter, args.yes)
+
+
+if __name__ == "__main__":
+    main()

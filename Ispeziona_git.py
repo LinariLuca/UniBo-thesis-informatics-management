@@ -1,12 +1,8 @@
-from array import array
 import json
-from operator import le 
 import os
-from re import A 
 import sys
 import pandas as pd
 import matplotlib.pyplot as plt
-import numpy as np
 from datetime import datetime
 import numpy as np
 import statistics as stats
@@ -479,23 +475,24 @@ def inspection(folder_name, strategy_name):
         print("La cartella non esiste")
         sys.exit()
 ################################################################################################################################################################
-if(len(sys.argv) == 4 or len(sys.argv) > 4):
-    print("Mi dispiace, ma hai inserito troppi valori di riga di comando")
-    sys.exit()
+if __name__ == "__main__":  # do not run when the file is only imported
+    if(len(sys.argv) == 4 or len(sys.argv) > 4):
+        print("Mi dispiace, ma hai inserito troppi valori di riga di comando")
+        sys.exit()
 
-if(len(sys.argv) < 3 ):
-    print("Il campo non è stato passato da riga di comando, di conseguenza viene attiva la modalità interattiva")
-    x = input("Inserire nome della cartella che contiene i file JSON: ")
-    y = input("Inserire la strategia con cui si vuole fare l'analisi temporale before || after || nearest -->: ")
-    if(y == "before" or y == "after" or y == "nearest"): 
-        inspection(x,y)
+    if(len(sys.argv) < 3 ):
+        print("Il campo non è stato passato da riga di comando, di conseguenza viene attiva la modalità interattiva")
+        x = input("Inserire nome della cartella che contiene i file JSON: ")
+        y = input("Inserire la strategia con cui si vuole fare l'analisi temporale before || after || nearest -->: ")
+        if(y == "before" or y == "after" or y == "nearest"): 
+            inspection(x,y)
+        else:
+            print("La strategia che hai inserito non rispetta quelle possibili, di conseguenza non è possibile eseguire il programma")
+            sys.exit()
     else:
-        print("La strategia che hai inserito non rispetta quelle possibili, di conseguenza non è possibile eseguire il programma")
-        sys.exit()
-else:
-    print("Valori inseriti correttamente per avviare l'esecuzione del programma")
-    if(sys.argv[2] == "before" or sys.argv[2] == "after" or sys.argv[2] == "nearest"): 
-        inspection(sys.argv[1], sys.argv[2])
-    else:
-        print("La strategia che hai inserito non rispetta quelle possibili, di conseguenza non è possibile eseguire il programma")
-        sys.exit()
+        print("Valori inseriti correttamente per avviare l'esecuzione del programma")
+        if(sys.argv[2] == "before" or sys.argv[2] == "after" or sys.argv[2] == "nearest"): 
+            inspection(sys.argv[1], sys.argv[2])
+        else:
+            print("La strategia che hai inserito non rispetta quelle possibili, di conseguenza non è possibile eseguire il programma")
+            sys.exit()

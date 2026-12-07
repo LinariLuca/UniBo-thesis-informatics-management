@@ -1,7 +1,4 @@
-from pydriller import Repository, Git
-from datetime import datetime
-from datetime import date
-#How to install requests = pip install requests
+from pydriller import Repository
 import requests 
 import json 
 import os
@@ -16,6 +13,14 @@ def extraction(file_name, folder_name):
         print("Il file che hai inserito", file_name, "esiste")
         #IF per controllare se la cartella esiste, la sovrascrivo, altrimenti la creo direttamente
         if os.path.isdir(folder_name):
+            # The old folder is deleted ONLY after the user confirms (an EOF/closed input counts as "no").
+            try:
+                answer = input(f"The folder '{folder_name}' already exists and will be deleted. Continue? (y/n) ")
+            except EOFError:
+                answer = "n"
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Nothing has been deleted. Choose another folder name.")
+                sys.exit(1)
             shutil.rmtree(folder_name)
         os.makedirs(folder_name)
         print("Cartella", folder_name, "creata con successo")
@@ -31,7 +36,7 @@ def extraction(file_name, folder_name):
         #Apro il file passato come paramentro in modalità lettura
         with open(file_name, 'r') as file:
 
-            lines = file.readlines()
+            lines = [line for line in file.readlines() if line.strip()]  # skip blank lines
 
             for x in lines:
 
@@ -43,10 +48,16 @@ def extraction(file_name, folder_name):
 
                 URL = x.strip() #rimuovo potenziali spazi bianchi
                 nome_url = URL.split("/")[-1]
-                stato_url = requests.get(URL)
+                try:
+                    # timeout: a dead server must not block the whole run
+                    status_code = requests.get(URL, timeout=15).status_code
+                except requests.RequestException as error:
+                    print(URL, "--> not reachable:", error)
+                    index_404 = index_404 + 1
+                    continue
 
                 #Controllo se l'URL passato sia valido o meno
-                if(stato_url.status_code == 404):
+                if(status_code == 404):
                     print(URL, "--> status code 404")
                     index_404 = index_404 + 1
                 else:
@@ -79,6 +90,10 @@ def extraction(file_name, folder_name):
                                 array_commit.append(current_commit)
 
                     
+                    if not array_time:  # repository without commits: array_time[0] would crash
+                        print(URL, "--> no commits, skipped")
+                        continue
+
                     #Salvo in un dizionario tutte le informazioni che mi servono per poter creare il file JSON
                     dizionario['project'] = nome_url
                     dizionario['url'] = URL
@@ -114,20 +129,21 @@ def extraction(file_name, folder_name):
 
 
 
-#Se per sbaglio un utente passa più paramentri di quelli che servono, il programma terminerà
-if(len(sys.argv) == 4 or len(sys.argv) > 4):
-    print("Mi dispiace, ma hai inserito troppi valori di riga di comando")
-    sys.exit()
+if __name__ == "__main__":
+    #Se per sbaglio un utente passa più paramentri di quelli che servono, il programma terminerà
+    if(len(sys.argv) == 4 or len(sys.argv) > 4):
+        print("Mi dispiace, ma hai inserito troppi valori di riga di comando")
+        sys.exit()
 
-#IF che serve per far partire l'esecuzione in maniera interattiva (nel caso in cui i parametri non vengano passati da riga di comando)
-#oppure in maniera automatica.
-if(len(sys.argv) < 3):
-    print("I campi non sono stati passati da riga di comando, di conseguenza si è attivata la modalità interattiva")
-    x = input("Inserire nome file: ")
-    y = input("Inserire nome cartella: ")
-    extraction(x,y)
-else:
-    extraction(sys.argv[1],sys.argv[2])
+    #IF che serve per far partire l'esecuzione in maniera interattiva (nel caso in cui i parametri non vengano passati da riga di comando)
+    #oppure in maniera automatica.
+    if(len(sys.argv) < 3):
+        print("I campi non sono stati passati da riga di comando, di conseguenza si è attivata la modalità interattiva")
+        x = input("Inserire nome file: ")
+        y = input("Inserire nome cartella: ")
+        extraction(x,y)
+    else:
+        extraction(sys.argv[1],sys.argv[2])
 
 
 
